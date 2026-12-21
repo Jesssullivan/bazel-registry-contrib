@@ -1,12 +1,18 @@
 # Private module sources
 
-Linear: TIN-8727. Measured on November 26, 2026.
+Linear: TIN-8727. First measured on November 26, 2026. Checked against main
+on December 21, 2026 (TIN-9251).
 
 This page says how a module whose source repository is private is listed
 here, and what a consumer needs to fetch it. It changes no shipped entry.
 Shipped versions stay immutable under the rule in [AGENTS.md](../AGENTS.md).
 
 ## Which sources are private
+
+The `repositories:` list of the token step in
+[`.github/workflows/validate.yml`](../.github/workflows/validate.yml) names
+the private source repositories that the `trusted-private-consumers` job
+reads. Three of them carry the history on this page:
 
 | Module | Source repository | Private since |
 | --- | --- | --- |
@@ -17,12 +23,18 @@ Shipped versions stay immutable under the rule in [AGENTS.md](../AGENTS.md).
 ## Shipped entries
 
 Every shipped `tummycrypt_scheduling_bridge` entry from 0.7.2 up uses the API
-tarball form. Every shipped `tummycrypt_scheduling_kit` and
-`tummycrypt_tinyland_business_pg` entry uses the browser tag archive form,
-`github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz`. Some older entries
-name an earlier owner. GitHub redirects those to `xoxd-ai`.
+tarball form. Kit and business_pg entries come in two forms.
 
-What a fetch of a tag archive does now:
+| Form | Kit versions | business_pg versions |
+| --- | --- | --- |
+| Browser tag archive, `github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz` | 1.0.0 and every version before it | 0.1.0, 0.1.1 and 1.0.0 |
+| API tarball at a full commit | 0.11.1.bcr.1, 0.12.0.bcr.1, 1.0.0.bcr.1 and 2.0.0 | 0.1.1.bcr.1, 1.0.0.bcr.1, 2.0.0 and 2.1.0 |
+
+Each `.bcr.1` entry relists the release before it in the API tarball form.
+Some older tag archive entries name an earlier owner. GitHub redirects those
+to `xoxd-ai`.
+
+What a fetch of a tag archive did on November 26, 2026:
 
 | Request | Answer |
 | --- | --- |
@@ -31,8 +43,8 @@ What a fetch of a tag archive does now:
 | That codeload URL, with no credential | 200 |
 
 With the token, the bytes matched the recorded `integrity` for kit 0.11.1,
-0.12.0 and 1.0.0 and for business_pg 0.1.1 and 1.0.0. The shipped entries
-are still correct. They need a credential that `github.com` accepts.
+0.12.0 and 1.0.0 and for business_pg 0.1.1 and 1.0.0. The tag archive
+entries are still correct. They need a credential that `github.com` accepts.
 
 The Validation section of the [README](../README.md) records that GitHub App
 installation tokens cannot read browser archive URLs. This page did not test
@@ -58,7 +70,8 @@ at a full commit:
    from the archive, then set `strip_prefix` to it.
 4. Fetch the tarball twice and record the `integrity` only when both hashes
    match. The kit's 1.0.0 commit, `e439322375843aac69ff89c6c89dfe9240f3d11a`,
-   gave the same hash on two fetches on November 26, 2026.
+   gave the same hash on two fetches on November 26, 2026. That commit is the
+   one `1.0.0.bcr.1` lists.
 
 GitHub writes the owner and the repository name into that top directory. An
 owner rename or a repository rename therefore changes the bytes behind a
@@ -81,16 +94,26 @@ For an entry in the API tarball form:
    fetches, not only `scheduling-bridge`.
 
 For a shipped entry in the tag archive form, a consumer has two choices.
-It can move to a new version in the API tarball form once one is listed. Or
-it can register a helper for `github.com` that sends a token GitHub accepts
-there. That helper must also match the earlier owner paths that redirect.
+It can move to an entry in the API tarball form, such as the `.bcr.1`
+relisting of the same release. Or it can register a helper for `github.com`
+that sends a token GitHub accepts there. That helper must also match the
+earlier owner paths that redirect.
 
 ## The registry's own checks
 
-The `validate` job runs on pull requests without a private source token. Its
-`smoke:scheduling-kit-only` step builds the newest kit entry from a tag
-archive, so it now depends on the repository cache. The
-`trusted-private-consumers` job mints a token for `scheduling-bridge` only.
-Moving the kit step to that job, and adding the kit and business_pg
-repositories to the token, needs a workflow change. That change is not part
-of this page.
+GloriousFlywheel runs the `validate` and `immutability-gate` rows of
+`.github/lanes.json` for every pushed head. A GF worker has no network for
+private sources, so those rows build no private module.
+
+The private source smokes run in the `trusted-private-consumers` job of
+`.github/workflows/validate.yml`. That job runs on a push to main, on a
+dispatch and on a pull request whose head branch lives in this repository.
+It never runs for a fork pull request. Its token covers `scheduling-kit`
+and `tinyland-business-pg` as well as `scheduling-bridge`. The
+`smoke:scheduling-kit-only` step builds the newest listed kit version. The
+`smoke:touched` step builds the newest listed version of each module that a
+change touched.
+
+A fork pull request that adds a private module version therefore gets no
+private source build before merge. The first build of that version runs in
+the trusted job on the push to main.
