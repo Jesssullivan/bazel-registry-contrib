@@ -1,18 +1,12 @@
 name: Validate registry
 
-# RUNNER CLASS (TIN-3914): GitHub-hosted runners are not available to this org
-# — hosted jobs abort with "The job was not started because your account is
-# locked due to a billing issue" before step 1 executes. This workflow runs on
-# the GloriousFlywheel cache-fronted ARC pool (`tinyland-nix`), matching the
-# estate convention used by greatfallstoolbus.org and GloriousFlywheel.
-#
-# The `tinyland-nix` runner image (ghcr.io/tinyland-inc/actions-runner-nix)
-# bakes in git, curl, jq, xz-utils, ca-certificates, Determinate Nix, and the
-# runner-bundled Node 24 on PATH. It deliberately does NOT expose `npm`/`npx`
-# on PATH, so the `actions/setup-node` step below is load-bearing here rather
-# than merely a version pin: it is what puts `npm` on PATH for the `npm run`
-# steps. There is no sudo/apt on this image; setup-node needs none (it extracts
-# into the runner tool cache).
+# GloriousFlywheel runs this repository's checks: the validate and
+# immutability-gate rows of .github/lanes.json run for every pushed head on
+# GF's own scheduler, as check runs of the gf-xoxd-ai App (TIN-8469). This
+# workflow keeps only the one job GF cannot run yet. The private-consumer
+# smokes need the registry-reader App's private key, which only Actions holds,
+# to mint a token for the private source archives. A GF worker has no network,
+# and GF's source preparation fetches public archives only.
 
 on:
   pull_request:
@@ -25,62 +19,49 @@ permissions:
   contents: read
 
 jobs:
-  # Fork PRs receive only the repository read token. These checks read registry
-  # metadata and public source archives; no private-source App token is needed.
-  validate:
-    runs-on: tinyland-nix
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: bazel-contrib/setup-bazel@8cb04a772ab4c1eb984e9c1b493a182e96c5e425
-        with:
-          bazelisk-cache: true
-          repository-cache: true
-          cache-save: ${{ github.event_name != 'pull_request' }}
-      - name: Validate static registry contracts
-        run: npm run validate
-      - name: Prove source-host allowlist rejects non-GitHub sources
-        run: npm run test:validate-source-hosts
-      - name: Prove the owner-rename allowance admits one shape and refuses its neighbours
-        run: npm run test:owner-rename-record
-      - name: Build isolated scheduling-kit consumer
-        run: npm run smoke:scheduling-kit-only
-      - name: Build token-free public frontend consumer (chrome + theme)
-        run: npm run smoke:public-frontend-only
-      - name: Build token-free rules_tectonic consumer
-        run: npm run smoke:rules-tectonic-only
-      - name: Build token-free prompt_toon consumer
-        run: npm run smoke:prompt-toon-only
-
-  # Authenticate only reviewed main code after a push or an explicit main-ref
-  # dispatch in the authoritative repository. Never project secrets into PRs.
+  # Authenticate main code after a push or an explicit main-ref dispatch, and a
+  # pull request whose head branch lives in this repository. Its author already
+  # has write access here. A fork PR never reaches this job, so it never sees
+  # the App secrets. Dependabot PRs get no Actions secrets, so they skip it too.
+  # It runs on same-repository PRs since TIN-8910. The I-24 fifteenth interview
+  # made it a required check. GF does not post it: this repository is public,
+  # and GF builds private source only for a private repository (TIN-8474
+  # 79e7cc54, D1).
   trusted-private-consumers:
     if: >-
       github.repository == 'xoxd-ai/bazel-registry' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: validate
+      (
+        (
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        ) ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
+        )
+      )
     runs-on: tinyland-nix
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The touched-module step diffs this commit against its base, so it
+          # needs the history. The whole registry history is about a megabyte.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Mint Tinyland registry source token
         id: tinyland-registry-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           app-id: ${{ secrets.TINYLAND_REGISTRY_APP_ID }}
           private-key: ${{ secrets.TINYLAND_REGISTRY_APP_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: |-
             scheduling-bridge
+            scheduling-kit
             tempo-store
             tinyland-file-logger
             tinyland-publishing-hooks
@@ -89,6 +70,8 @@ jobs:
             tinyland-server-config
             tinyland-server-utils
             tinyland-tracing-middleware
+            tinyland-business-pg
+            xoxd-publication
           permission-contents: read
       - name: Verify private source token scope
         env:
@@ -126,6 +109,10 @@ jobs:
           bazelisk-cache: true
           repository-cache: true
           cache-save: ${{ github.event_name != 'pull_request' }}
+      - name: Build isolated scheduling-kit consumer
+        run: npm run smoke:scheduling-kit-only
+        env:
+          TINYLAND_REGISTRY_GITHUB_TOKEN: ${{ steps.tinyland-registry-token.outputs.token }}
       - name: Build isolated tempo-store consumer
         run: npm run smoke:tempo-store-only
         env:
@@ -133,6 +120,19 @@ jobs:
       - name: Build isolated scheduling-bridge consumer
         run: npm run smoke:scheduling-bridge-only
         env:
+          TINYLAND_REGISTRY_GITHUB_TOKEN: ${{ steps.tinyland-registry-token.outputs.token }}
+      # caldav-client is public, so this consumer runs without the token: it
+      # proves the public archive path for the newest listed version.
+      - name: Build isolated caldav-client consumer
+        run: npm run smoke:caldav-client-only
+      # The newest listed version of every module this change touched, each in
+      # its own consumer (TIN-8910). A pull request diffs its merge commit
+      # against the base tip, the first parent. A push diffs against the
+      # commit main held before it.
+      - name: Build the newest listed version of each touched module
+        run: npm run smoke:touched
+        env:
+          SMOKE_TOUCHED_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
           TINYLAND_REGISTRY_GITHUB_TOKEN: ${{ steps.tinyland-registry-token.outputs.token }}
       - name: Audit aggregate active-module graph (legacy compatibility)
         continue-on-error: true
