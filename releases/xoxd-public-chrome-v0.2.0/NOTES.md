@@ -3,10 +3,10 @@ xoxd_public_chrome 0.2.0 lets a translated page pass its own words to the naviga
 A consumer site on 0.1.0 must change these things:
 
 - Pin `svelte` to exact `5.57.2`. The peer was `^5.56.8`. Skeleton peers stay exact `5.0.1`.
-- Update the `bazel_dep` on `xoxd_public_chrome` to `0.2.0`. Its `compatibility_level` stays 1.
+- Update the `bazel_dep` on `xoxd_public_chrome` to `0.2.0.bcr.1`. Its `compatibility_level` stays 1.
 
 The archive contains no agent directives, private CI, private documentation, credentials or telemetry.
 
-Use it through this registry: `bazel_dep(name = "xoxd_public_chrome", version = "0.2.0")`. It supplies `@xoxd_public_chrome//:pkg`, linked as `@xoxd/public-chrome`. No npm registry or authentication is needed. SHA256SUMS and manifest.json record the exact archive bytes: sha256 59e9b3b550769eb68b82b9f3d8bfa76b3d0fbcd62b16c64e4b91b162b7c0b2fa, 23 files.
+Use it through this registry: `bazel_dep(name = "xoxd_public_chrome", version = "0.2.0.bcr.1")`, once the registry lists that version. It is this archive with `rules_nodejs` 6.7.3 in its module file. The entry `0.2.0` loads on Bazel 9 only when the root module declares `rules_nodejs` 6.7.3 itself. The package supplies `@xoxd_public_chrome//:pkg`, linked as `@xoxd/public-chrome`. No npm registry or authentication is needed. SHA256SUMS and manifest.json record the exact archive bytes: sha256 59e9b3b550769eb68b82b9f3d8bfa76b3d0fbcd62b16c64e4b91b162b7c0b2fa, 23 files.
 
 Validated: deterministic normalized archive. The registry verifier and its admission fixtures pass. Verify the published asset downloads anonymously after publication.
