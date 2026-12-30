@@ -36,9 +36,11 @@ function listModuleVersions() {
 		.map((moduleEntry) => {
 			const moduleName = moduleEntry.name;
 			const moduleDir = path.join(modulesDir, moduleName);
+			const metadata = JSON.parse(fs.readFileSync(path.join(moduleDir, 'metadata.json'), 'utf8'));
+			const yanked = metadata.yanked_versions ?? {};
 			const versions = fs
 				.readdirSync(moduleDir, { withFileTypes: true })
-				.filter((entry) => entry.isDirectory())
+				.filter((entry) => entry.isDirectory() && !Object.hasOwn(yanked, entry.name))
 				.map((entry) => entry.name)
 				.sort((left, right) => {
 					const leftParts = left.split('.').map(Number);
